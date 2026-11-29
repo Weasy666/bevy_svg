@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
-## [Unreleased]
+## [0.20.0] - 2026-11-29
 ### Added
 - Add `bsn` support ([#62](https://github.com/Weasy666/bevy_svg/pull/62)  Thanks @dardT)
 - Add `PathDescriptor` to prelude ([#66](https://github.com/Weasy666/bevy_svg/pull/66))
