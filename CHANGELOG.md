@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Fixed` for any bug fixes.
 - `Security` in case of vulnerabilities.
 
+## [0.20.1] - 2026-12-27
+### Fix
+- Fix build with only the 2d or 3d feature enabled ([#62](https://github.com/Weasy666/bevy_svg/pull/69)  Thanks @mvanhorn)
+
 ## [0.20.0] - 2026-11-29
 ### Added
 - Add `bsn` support ([#62](https://github.com/Weasy666/bevy_svg/pull/62)  Thanks @dardT)
