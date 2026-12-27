@@ -13,7 +13,7 @@
 
 use bevy::{
     app::{App, Plugin},
-    asset::{AssetEvent, Assets},
+    asset::{AssetEvent, Assets, Handle},
     ecs::{
         entity::Entity,
         message::MessageReader,
@@ -32,9 +32,14 @@ use bevy::mesh::Mesh2d;
 #[cfg(feature = "3d")]
 use bevy::mesh::Mesh3d;
 
+#[cfg(feature = "2d")]
+use crate::render::Svg2d;
+#[cfg(feature = "3d")]
+use crate::render::Svg3d;
+
 use crate::{
     origin::{self, Origin, OriginMeshes},
-    render::{self, Svg2d, Svg3d},
+    render,
     svg::Svg,
 };
 
@@ -53,33 +58,67 @@ impl Plugin for SvgRenderPlugin {
     }
 }
 
+// Query items of one dimension. When its feature is disabled, `()` takes their place.
 #[cfg(feature = "2d")]
-#[cfg(not(feature = "3d"))]
-type SvgMeshComponents = (
-    Entity,
-    &'static Handle<Svg>,
-    Option<&'static mut Mesh2dHandle>,
-    Option<()>,
-);
+pub(crate) type OptionalSvg2d = Option<&'static Svg2d>;
 #[cfg(not(feature = "2d"))]
+pub(crate) type OptionalSvg2d = ();
 #[cfg(feature = "3d")]
+pub(crate) type OptionalSvg3d = Option<&'static Svg3d>;
+#[cfg(not(feature = "3d"))]
+pub(crate) type OptionalSvg3d = ();
+#[cfg(feature = "2d")]
+pub(crate) type OptionalMesh2d = Option<&'static mut Mesh2d>;
+#[cfg(not(feature = "2d"))]
+pub(crate) type OptionalMesh2d = ();
+#[cfg(feature = "3d")]
+pub(crate) type OptionalMesh3d = Option<&'static mut Mesh3d>;
+#[cfg(not(feature = "3d"))]
+pub(crate) type OptionalMesh3d = ();
+
+/// Gets the [`Svg`] handle from an [`OptionalSvg2d`] or [`OptionalSvg3d`] query item.
+pub(crate) trait SvgHandle {
+    fn svg_handle(&self) -> Option<&Handle<Svg>>;
+}
+
+#[cfg(feature = "2d")]
+impl SvgHandle for Option<&Svg2d> {
+    fn svg_handle(&self) -> Option<&Handle<Svg>> {
+        self.map(|x| &x.0)
+    }
+}
+
+#[cfg(feature = "3d")]
+impl SvgHandle for Option<&Svg3d> {
+    fn svg_handle(&self) -> Option<&Handle<Svg>> {
+        self.map(|x| &x.0)
+    }
+}
+
+impl SvgHandle for () {
+    fn svg_handle(&self) -> Option<&Handle<Svg>> {
+        None
+    }
+}
+
 type SvgMeshComponents = (
     Entity,
-    &'static Handle<Svg>,
-    Option<()>,
-    Option<&'static mut Handle<Mesh>>,
-);
-#[cfg(all(feature = "2d", feature = "3d"))]
-type SvgMeshComponents = (
-    Entity,
-    Option<&'static Svg2d>,
-    Option<&'static Svg3d>,
+    OptionalSvg2d,
+    OptionalSvg3d,
     &'static Origin,
-    Option<&'static mut Mesh2d>,
-    Option<&'static mut Mesh3d>,
+    OptionalMesh2d,
+    OptionalMesh3d,
 );
 
+#[cfg(all(feature = "2d", feature = "3d"))]
+type SvgHandleChanged = Or<(Changed<Svg2d>, Changed<Svg3d>, Added<Svg2d>, Added<Svg3d>)>;
+#[cfg(all(feature = "2d", not(feature = "3d")))]
+type SvgHandleChanged = Or<(Changed<Svg2d>, Added<Svg2d>)>;
+#[cfg(all(not(feature = "2d"), feature = "3d"))]
+type SvgHandleChanged = Or<(Changed<Svg3d>, Added<Svg3d>)>;
+
 /// Bevy system which queries for all [`Svg`] bundles and adds the correct [`Mesh`] to them.
+#[cfg_attr(not(all(feature = "2d", feature = "3d")), allow(unused_variables))]
 fn svg_mesh_linker(
     mut commands: Commands,
     mut svg_events: MessageReader<AssetEvent<Svg>>,
@@ -87,10 +126,7 @@ fn svg_mesh_linker(
     mut origin_meshes: ResMut<OriginMeshes>,
     svgs: Res<Assets<Svg>>,
     mut query: Query<SvgMeshComponents>,
-    changed_handles: Query<
-        Entity,
-        Or<(Changed<Svg2d>, Changed<Svg3d>, Added<Svg2d>, Added<Svg3d>)>,
-    >,
+    changed_handles: Query<Entity, SvgHandleChanged>,
 ) {
     for event in svg_events.read() {
         match event {
@@ -99,9 +135,9 @@ fn svg_mesh_linker(
                 for (.., origin, mesh_2d, mesh_3d) in
                     query.iter_mut().filter(|(_, svg_2d, svg_3d, ..)| {
                         svg_2d
-                            .map(|x| x.0.id() == *id)
-                            .or_else(|| svg_3d.map(|x| x.0.id() == *id))
-                            .unwrap_or(false)
+                            .svg_handle()
+                            .or_else(|| svg_3d.svg_handle())
+                            .is_some_and(|x| x.id() == *id)
                     })
                 {
                     let svg = svgs.get(*id).unwrap();
@@ -125,9 +161,9 @@ fn svg_mesh_linker(
                 for (.., origin, mesh_2d, mesh_3d) in
                     query.iter_mut().filter(|(_, svg_2d, svg_3d, ..)| {
                         svg_2d
-                            .map(|x| x.0.id() == *id)
-                            .or_else(|| svg_3d.map(|x| x.0.id() == *id))
-                            .unwrap_or(false)
+                            .svg_handle()
+                            .or_else(|| svg_3d.svg_handle())
+                            .is_some_and(|x| x.id() == *id)
                     })
                 {
                     let svg = svgs.get(*id).unwrap();
@@ -154,9 +190,9 @@ fn svg_mesh_linker(
                 origin_meshes.remove_svg(*id);
                 for (entity, ..) in query.iter_mut().filter(|(_, svg_2d, svg_3d, ..)| {
                     svg_2d
-                        .map(|x| x.0.id() == *id)
-                        .or_else(|| svg_3d.map(|x| x.0.id() == *id))
-                        .unwrap_or(false)
+                        .svg_handle()
+                        .or_else(|| svg_3d.svg_handle())
+                        .is_some_and(|x| x.id() == *id)
                 }) {
                     commands.entity(entity).despawn();
                 }
@@ -172,7 +208,7 @@ fn svg_mesh_linker(
         let Ok((.., svg_2d, svg_3d, origin, mesh_2d, mesh_3d)) = query.get_mut(entity) else {
             continue;
         };
-        let Some(handle) = svg_2d.map_or_else(|| svg_3d.map(|x| &x.0), |x| Some(&x.0)) else {
+        let Some(handle) = svg_2d.svg_handle().or_else(|| svg_3d.svg_handle()) else {
             continue;
         };
         let Some(svg) = svgs.get(handle) else {

@@ -1,7 +1,3 @@
-#[cfg(feature = "2d")]
-use bevy::mesh::Mesh2d;
-#[cfg(feature = "3d")]
-use bevy::mesh::Mesh3d;
 use bevy::{
     asset::{AssetId, Assets, Handle, StrongHandle},
     ecs::{
@@ -17,12 +13,10 @@ use bevy::{
     reflect::{Reflect, std_traits::ReflectDefault},
 };
 
-#[cfg(feature = "2d")]
-use crate::render::Svg2d;
-#[cfg(feature = "3d")]
-use crate::render::Svg3d;
-
-use crate::svg::Svg;
+use crate::{
+    plugin::{OptionalMesh2d, OptionalMesh3d, OptionalSvg2d, OptionalSvg3d, SvgHandle},
+    svg::Svg,
+};
 use std::sync::{Arc, Weak};
 
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq, Reflect)]
@@ -102,24 +96,26 @@ impl OriginMeshes {
 }
 
 /// Gets all SVGs with a changed origin and moves their mesh to the new origin.
+#[cfg_attr(not(all(feature = "2d", feature = "3d")), allow(unused_variables))]
 pub fn apply_origin(
     svgs: Res<Assets<Svg>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut origin_meshes: ResMut<OriginMeshes>,
     mut query: Query<
         (
-            Option<&Svg2d>,
-            Option<&Svg3d>,
+            OptionalSvg2d,
+            OptionalSvg3d,
             &Origin,
-            Option<&mut Mesh2d>,
-            Option<&mut Mesh3d>,
+            OptionalMesh2d,
+            OptionalMesh3d,
         ),
         Changed<Origin>,
     >,
 ) {
     for (svg2d_handle, svg3d_handle, origin, mesh_2d, mesh_3d) in &mut query {
-        let Some(svg_handle) =
-            svg2d_handle.map_or_else(|| svg3d_handle.map(|x| &x.0), |x| Some(&x.0))
+        let Some(svg_handle) = svg2d_handle
+            .svg_handle()
+            .or_else(|| svg3d_handle.svg_handle())
         else {
             continue;
         };
